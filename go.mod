@@ -1,3 +1,3 @@
-module codeberg.org/lmilz/synapse.git
+module codeberg.org/lmilz/synapse
 
 go 1.26.1
