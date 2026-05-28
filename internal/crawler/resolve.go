@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"synapse/internal/extract"
-	"synapse/internal/graph"
+	"codeberg.org/lmilz/synapse/internal/extract"
+	"codeberg.org/lmilz/synapse/internal/graph"
 )
 
 // Resolver resolves raw references from extractors to concrete file paths

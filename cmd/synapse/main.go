@@ -7,9 +7,9 @@ import (
 	"os"
 	"strconv"
 
-	"synapse/api"
-	"synapse/internal/crawler"
-	"synapse/internal/graph"
+	"codeberg.org/lmilz/synapse/api"
+	"codeberg.org/lmilz/synapse/internal/crawler"
+	"codeberg.org/lmilz/synapse/internal/graph"
 )
 
 const usage = `synapse — Knowledge Graph Engine
@@ -88,9 +88,13 @@ func cmdGraph(args []string) {
 func cmdServe(args []string) {
 	port := 8080
 	workers := 0
+	host := "127.0.0.1"
+	allowOrigin := ""
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	fs.IntVar(&port, "port", 8080, "Port to listen on")
 	fs.IntVar(&workers, "workers", 0, "Number of worker goroutines (0=auto)")
+	fs.StringVar(&host, "host", "127.0.0.1", "Interface to bind (use 0.0.0.0 to expose on the network)")
+	fs.StringVar(&allowOrigin, "cors-origin", "", "Value for Access-Control-Allow-Origin (empty = no CORS header)")
 	fs.Parse(args)
 
 	if fs.NArg() < 1 {
@@ -104,9 +108,9 @@ func cmdServe(args []string) {
 	s := g.Stats()
 	fmt.Printf("Nodes: %d, Edges: %d\n", s.NodeCount, s.EdgeCount)
 
-	server := api.NewServer(g)
-	addr := ":" + strconv.Itoa(port)
-	fmt.Printf("Starting server on http://localhost%s\n", addr)
+	server := api.NewServer(g, api.ServerOptions{AllowOrigin: allowOrigin})
+	addr := host + ":" + strconv.Itoa(port)
+	fmt.Printf("Starting server on http://%s\n", addr)
 	if err := server.Start(addr); err != nil {
 		fmt.Fprintf(os.Stderr, "server error: %v\n", err)
 		os.Exit(1)

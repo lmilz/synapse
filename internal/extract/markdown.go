@@ -3,7 +3,7 @@ package extract
 import (
 	"regexp"
 	"strings"
-	"synapse/internal/graph"
+	"codeberg.org/lmilz/synapse/internal/graph"
 )
 
 // wikilinkRe matches [[target]] or [[target|display]].

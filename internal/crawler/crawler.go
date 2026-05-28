@@ -23,10 +23,14 @@ type Config struct {
 }
 
 // DefaultIgnoreDirs is the default list of directory names to skip.
+// Bazel's per-workspace convenience symlink ("bazel-<workspace>") is not
+// listed because the walker uses filepath.Walk, which does not follow
+// symlinks — the symlinks appear as non-directory entries and are filtered
+// out by shouldIndex.
 var DefaultIgnoreDirs = []string{
 	".git", ".hg", ".svn", "node_modules", "vendor", "target",
 	"build", "dist", "__pycache__", ".pytest_cache", ".mypy_cache",
-	"bazel-bin", "bazel-out", "bazel-testlogs", "bazel-second-brain",
+	"bazel-bin", "bazel-out", "bazel-testlogs",
 	".venv", "venv",
 }
 

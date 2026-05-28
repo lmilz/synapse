@@ -12,17 +12,23 @@ embedded web frontend.
 
 ```bash
 # Crawl and print stats
-go run ./cmd/synapse graph ~/Second-Brain --stats
+go run ./cmd/synapse graph ~/my-repo --stats
 
-# Start the web server (default port 8080)
-go run ./cmd/synapse serve ~/Second-Brain
+# Start the web server (default 127.0.0.1:8080)
+go run ./cmd/synapse serve ~/my-repo
 
 # Export the full graph as JSON
-go run ./cmd/synapse graph --export /tmp/graph.json ~/Second-Brain
+go run ./cmd/synapse graph --export /tmp/graph.json ~/my-repo
 ```
 
 Open `http://localhost:8080` for the dashboard and `http://localhost:8080/graph`
 for the interactive graph view.
+
+The server binds to `127.0.0.1` by default and ships no CORS headers, so the
+API is only reachable from the local machine and cannot be read by scripts on
+other websites you happen to visit. To expose it on the network, set
+`--host 0.0.0.0` (and consider `--cors-origin` if you actually need browser
+access from another origin).
 
 ## What Gets Indexed
 
@@ -163,9 +169,11 @@ Key fields to adapt in `synapse.service`:
 | `MaxFileSize` | 5 MiB | Files larger than this are skipped |
 | `IgnoreDirs` | see below | Directory names to skip entirely |
 
-Default ignored directories: `.git`, `node_modules`, `vendor`, `target`,
-`bazel-out`, `bazel-bin`, `bazel-testlogs`, `__pycache__`, `.obsidian`,
-`bazel-second-brain`.
+Default ignored directories: `.git`, `.hg`, `.svn`, `node_modules`, `vendor`,
+`target`, `build`, `dist`, `__pycache__`, `.pytest_cache`, `.mypy_cache`,
+`bazel-bin`, `bazel-out`, `bazel-testlogs`, `.venv`, `venv`. Additional
+dot-prefixed directories (`.obsidian`, `.cache`, etc.) are skipped
+automatically by the walker.
 
 Indexable extensions are defined in `crawler/crawler.go` as
 `IndexableExtensions` and `IndexableNames`. Edit those sets to add new file

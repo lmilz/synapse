@@ -7,8 +7,8 @@ import (
 	"runtime"
 	"sync"
 
-	"synapse/internal/extract"
-	"synapse/internal/graph"
+	"codeberg.org/lmilz/synapse/internal/extract"
+	"codeberg.org/lmilz/synapse/internal/graph"
 )
 
 type fileJob struct {

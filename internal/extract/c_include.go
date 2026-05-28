@@ -2,7 +2,7 @@ package extract
 
 import (
 	"regexp"
-	"synapse/internal/graph"
+	"codeberg.org/lmilz/synapse/internal/graph"
 )
 
 // cIncludeRe matches quoted #include "foo.h" directives only.

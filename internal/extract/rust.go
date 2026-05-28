@@ -3,7 +3,7 @@ package extract
 import (
 	"regexp"
 	"strings"
-	"synapse/internal/graph"
+	"codeberg.org/lmilz/synapse/internal/graph"
 )
 
 // rustUseRe matches use crate::foo::bar, use super::baz, use self::qux.

@@ -7,7 +7,7 @@
 package extract
 
 import (
-	"synapse/internal/graph"
+	"codeberg.org/lmilz/synapse/internal/graph"
 )
 
 // RawRef is an unresolved reference as found by an extractor in a source file.

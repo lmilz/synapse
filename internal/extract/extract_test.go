@@ -3,7 +3,7 @@ package extract
 import (
 	"testing"
 
-	"synapse/internal/graph"
+	"codeberg.org/lmilz/synapse/internal/graph"
 )
 
 func TestWikiLinkExtractor(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"synapse/internal/graph"
+	"codeberg.org/lmilz/synapse/internal/graph"
 )
 
 // writeJSON encodes data as JSON and writes it to the response.
@@ -22,12 +22,20 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 }
 
 // corsMiddleware adds CORS headers and handles preflight OPTIONS requests.
-// Apply once at route registration, not inline per handler.
-func corsMiddleware(next http.HandlerFunc) http.HandlerFunc {
+// Apply once at route registration, not inline per handler. When the configured
+// allow-origin is empty (default), no CORS headers are sent — browsers will
+// block cross-origin scripts from reading the local API.
+func (s *Server) corsMiddleware(next http.HandlerFunc) http.HandlerFunc {
+	origin := s.opts.AllowOrigin
 	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		if origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			if origin != "*" {
+				w.Header().Add("Vary", "Origin")
+			}
+		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusOK)
 			return

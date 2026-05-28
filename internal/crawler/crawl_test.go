@@ -6,8 +6,8 @@ import (
 	"sort"
 	"testing"
 
-	"synapse/internal/extract"
-	"synapse/internal/graph"
+	"codeberg.org/lmilz/synapse/internal/extract"
+	"codeberg.org/lmilz/synapse/internal/graph"
 )
 
 func TestWalk(t *testing.T) {
