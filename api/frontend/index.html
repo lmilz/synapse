@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Synapse — Dashboard</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<nav class="topnav">
+  <a href="/" class="brand">Synapse</a>
+  <a href="/">Dashboard</a>
+  <a href="/graph">Graph</a>
+</nav>
+<div class="container">
+<h1>Knowledge Graph</h1>
+
+<div id="stats" class="loading">Loading stats...</div>
+
+<h2>Top Hubs</h2>
+<div id="hubs" class="loading">Loading hubs...</div>
+
+<h2>Orphan Nodes</h2>
+<details>
+  <summary id="orphan-count">Loading orphans...</summary>
+  <div id="orphans"></div>
+</details>
+
+<h2>Search</h2>
+<input type="text" id="search-input" placeholder="Search node name or path..." onkeyup="doSearch()">
+<div id="search-results"></div>
+</div>
+<script src="/static/app.js"></script>
+<script>
+async function loadStats() {
+  try {
+    const s = await fetchJSON('/api/stats');
+    let h = '<div class="stats-grid">';
+    h += card('Nodes', s.node_count);
+    h += card('Edges', s.edge_count);
+    h += card('Resolved', s.resolved_edges);
+    h += card('Orphans', s.orphan_count);
+    h += card('Components', s.connected_components);
+    h += '</div>';
+    if (s.edges_by_type) {
+      h += '<p class="edge-legend">';
+      for (const [k, v] of Object.entries(s.edges_by_type))
+        h += '<span class="edge-legend-item"><span class="dot" style="background:'+(COLORS[k]||'#fff')+'"></span>'+k+': '+v+'</span>';
+      h += '</p>';
+    }
+    el('stats').innerHTML = h;
+  } catch(e) { el('stats').textContent = 'Error: '+esc(e.message); }
+}
+
+async function loadHubs() {
+  try {
+    const hubs = await fetchJSON('/api/hubs?n=15');
+    if (!hubs.length) { el('hubs').textContent = 'No connected nodes.'; return; }
+    let h = '<table><tr><th>#</th><th>Path</th><th>Type</th><th>Degree</th><th>In</th><th>Out</th></tr>';
+    hubs.forEach((n, i) => { h += '<tr><td>'+(i+1)+'</td><td>'+esc(n.path)+'</td><td>'+esc(n.file_type)+'</td><td>'+n.degree+'</td><td>'+n.in_degree+'</td><td>'+n.out_degree+'</td></tr>'; });
+    h += '</table>';
+    el('hubs').innerHTML = h;
+  } catch(e) { el('hubs').textContent = 'Error'; }
+}
+
+async function loadOrphans() {
+  try {
+    const orphans = await fetchJSON('/api/orphans');
+    el('orphan-count').textContent = orphans.length+' orphans';
+    if (!orphans.length) return;
+    let h = '<ul class="orphan-list">';
+    orphans.forEach(o => { h += '<li>'+esc(o.path)+' <span class="dim">('+esc(o.file_type)+')</span></li>'; });
+    h += '</ul>';
+    el('orphans').innerHTML = h;
+  } catch(e) { el('orphan-count').textContent = 'Error'; }
+}
+
+async function doSearch() {
+  const q = el('search-input').value.trim();
+  if (!q) { el('search-results').innerHTML = ''; return; }
+  try {
+    const nodes = await fetchJSON('/api/search?q='+encodeURIComponent(q));
+    if (!nodes.length) { el('search-results').innerHTML = '<p>No results.</p>'; return; }
+    let h = '<table><tr><th>Path</th><th>Type</th><th>Degree</th></tr>';
+    nodes.forEach(n => { h += '<tr><td>'+esc(n.path)+'</td><td>'+esc(n.file_type)+'</td><td>'+n.outgoing.length+'/'+n.incoming.length+'</td></tr>'; });
+    h += '</table>';
+    el('search-results').innerHTML = h;
+  } catch(e) { el('search-results').innerHTML = '<p>Error</p>'; }
+}
+
+loadStats(); loadHubs(); loadOrphans();
+</script>
+</body>
+</html>

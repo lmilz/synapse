@@ -1,0 +1,21 @@
+[Unit]
+Description=Synapse Knowledge Graph Server
+After=network.target
+
+[Service]
+Type=simple
+User=YOUR_USER
+Group=YOUR_USER
+ExecStart=/usr/local/bin/synapse serve /path/to/your/repo --port 8080
+Restart=on-failure
+RestartSec=10
+SyslogIdentifier=synapse
+
+# Security hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

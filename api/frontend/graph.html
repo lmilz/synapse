@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Synapse — Graph</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<nav class="topnav">
+  <a href="/" class="brand">Synapse</a>
+  <a href="/">Dashboard</a>
+  <a href="/graph" class="active">Graph</a>
+</nav>
+
+<div class="graph-layout">
+  <aside class="sidebar">
+    <input type="text" id="search-input" placeholder="Search nodes..." oninput="applyFilters()">
+    <div class="filter-row">
+      <label for="min-degree">Min. degree</label>
+      <input type="number" id="min-degree" value="0" min="0" style="width:60px" oninput="applyFilters()">
+    </div>
+    <div class="filter-row">
+      <label><input type="checkbox" id="hide-orphans" onchange="applyFilters()"> Hide orphans</label>
+    </div>
+    <div class="filter-row">
+      <label><input type="checkbox" id="show-tags" checked onchange="applyFilters()"> Tag nodes</label>
+      <span class="dim" style="font-size:0.78rem">min</span>
+      <input type="number" id="tag-min-count" value="5" min="1" style="width:42px;padding:3px 6px" oninput="applyFilters()">
+    </div>
+    <div id="type-filter" class="type-filter"></div>
+    <div id="node-count" class="dim" style="font-size:11px;padding:4px 0"></div>
+    <div id="node-list" class="node-list"></div>
+  </aside>
+  <main class="graph-main">
+    <svg id="graph-svg"></svg>
+    <div id="detail" class="detail-panel hidden">
+      <h3 id="detail-title"></h3>
+      <div class="detail-stats">
+        <span id="detail-type"></span>
+        <span id="detail-degree"></span>
+      </div>
+      <div id="detail-links"></div>
+      <button onclick="closeDetail()">Close</button>
+    </div>
+  </main>
+</div>
+
+<script src="/static/d3.v7.min.js"></script>
+<script src="/static/app.js"></script>
+<script>
+let allNodes = [];
+let currentDetail = null;
+let enabledTypes = new Set();
+
+async function init() {
+  try {
+    allNodes = await fetchJSON('/api/nodes');
+    buildTypeFilter();
+    applyFilters();
+  } catch(e) {
+    document.body.innerHTML = '<p class="error">Failed to load graph data: '+esc(e.message)+'</p>';
+  }
+}
+
+// buildTypeFilter creates one checkbox per file_type, sorted by frequency.
+function buildTypeFilter() {
+  const counts = {};
+  allNodes.forEach(n => { counts[n.file_type] = (counts[n.file_type] || 0) + 1; });
+  const types = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(e => e[0]);
+
+  // Enable all types by default.
+  enabledTypes = new Set(types);
+
+  const wrap = el('type-filter');
+  wrap.innerHTML = '<div class="filter-section-label">File types</div>';
+  types.forEach(ft => {
+    const label = mkEl('label');
+    label.className = 'type-check';
+    const cb = mkEl('input');
+    cb.type = 'checkbox';
+    cb.checked = true;
+    cb.dataset.ft = ft;
+    cb.onchange = () => {
+      if (cb.checked) enabledTypes.add(ft); else enabledTypes.delete(ft);
+      applyFilters();
+    };
+    const dot = mkEl('span');
+    dot.className = 'dot';
+    dot.style.background = fileColor(ft);
+    label.appendChild(cb);
+    label.appendChild(dot);
+    label.appendChild(document.createTextNode((ft || 'no-ext') + ' (' + counts[ft] + ')'));
+    wrap.appendChild(label);
+  });
+}
+
+// applyFilters reads all filter controls and re-renders list + graph.
+function applyFilters() {
+  const q = el('search-input').value.trim().toLowerCase();
+  const minDeg = parseInt(el('min-degree').value, 10) || 0;
+  const hideOrphans = el('hide-orphans').checked;
+
+  let nodes = allNodes;
+
+  // File-type filter.
+  if (enabledTypes.size > 0) {
+    nodes = nodes.filter(n => enabledTypes.has(n.file_type));
+  }
+  if (q) {
+    nodes = nodes.filter(n =>
+      n.path.toLowerCase().includes(q) || n.file_type.toLowerCase().includes(q)
+    );
+  }
+  if (minDeg > 0) {
+    nodes = nodes.filter(n => n.outgoing.length + n.incoming.length >= minDeg);
+  }
+  if (hideOrphans) {
+    nodes = nodes.filter(n => n.outgoing.length + n.incoming.length > 0);
+  }
+
+  el('node-count').textContent = nodes.length + ' / ' + allNodes.length + ' nodes';
+  renderNodeList(nodes);
+  renderGraph(nodes);
+}
+
+function renderNodeList(nodes) {
+  const list = el('node-list');
+  list.innerHTML = '';
+  nodes.slice(0, 200).forEach(n => {
+    const div = mkEl('div');
+    div.className = 'node-item';
+    div.innerHTML = '<span class="dot" style="background:'+fileColor(n.file_type)+'"></span>'+esc(n.path);
+    div.onclick = () => showDetail(n);
+    list.appendChild(div);
+  });
+  if (nodes.length > 200) list.innerHTML += '<p class="dim">Showing 200 of '+nodes.length+' in list</p>';
+  if (nodes.length === 0) list.innerHTML = '<p class="dim">No nodes match</p>';
+}
+
+// Reusable drag behaviour — needs the simulation reference.
+function makeDrag(sim) {
+  return d3.drag()
+    .on('start', (e, d) => { if (!e.active) sim.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; })
+    .on('drag',  (e, d) => { d.fx = e.x; d.fy = e.y; })
+    .on('end',   (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; });
+}
+
+function renderGraph(nodes) {
+  const svg = d3.select('#graph-svg');
+  svg.selectAll('*').remove();
+
+  const svgEl = document.getElementById('graph-svg');
+  const W = svgEl.clientWidth  || 960;
+  const H = svgEl.clientHeight || 700;
+
+  if (nodes.length === 0) {
+    svg.append('text').attr('x', W/2).attr('y', H/2)
+      .attr('text-anchor', 'middle').attr('class', 'dim')
+      .text('No nodes match the current filter.');
+    return;
+  }
+
+  svg.style('background', 'var(--bg)');
+
+  // ── Note-to-note edges (only between visible nodes) ─────────────────────
+  const nodeSet = new Set(nodes.map(n => n.path));
+  const noteEdges = nodes.flatMap(n =>
+    n.outgoing.filter(e => nodeSet.has(e.target)).map(e => ({
+      source: e.source, target: e.target, type: e.type
+    }))
+  );
+
+  // ── Tag nodes ────────────────────────────────────────────────────────────
+  const showTags   = el('show-tags') && el('show-tags').checked;
+  const tagMinCnt  = showTags ? (parseInt(el('tag-min-count').value, 10) || 3) : Infinity;
+
+  let tagNodes  = [];
+  let tagEdges  = [];
+  if (showTags) {
+    const tagCounts = {};
+    nodes.forEach(n => (n.tags || []).forEach(t => tagCounts[t] = (tagCounts[t] || 0) + 1));
+    tagNodes = Object.entries(tagCounts)
+      .filter(([, c]) => c >= tagMinCnt)
+      .sort(([, a], [, b]) => b - a)
+      .map(([t, c]) => ({ _id: 'tag:' + t, tag: t, count: c, isTag: true }));
+
+    const activeTagSet = new Set(tagNodes.map(tn => tn.tag));
+    nodes.forEach(n =>
+      (n.tags || []).forEach(t => {
+        if (activeTagSet.has(t))
+          tagEdges.push({ source: n.path, target: 'tag:' + t, type: 'tag' });
+      })
+    );
+  }
+
+  const simNodes = [...nodes, ...tagNodes];
+  const simEdges = [...noteEdges, ...tagEdges];
+
+  // ── D3 force simulation ──────────────────────────────────────────────────
+  // Node ID accessor: tag nodes use their synthetic "_id", notes use "path".
+  const nodeId = d => d.isTag ? d._id : d.path;
+
+  let sim;
+  if (showTags && tagNodes.length > 0) {
+    // Kräftebilanz:
+    //
+    //  forceManyBody mit distanceMax=200:
+    //    Nodes stoßen sich NUR innerhalb von 200px ab. Dadurch drängen
+    //    weit entfernte Cluster NICHT auseinander — das war das Kernproblem.
+    //    Tag-Nodes: -400 → starke Abstoßung untereinander, verteilen sich
+    //    Note-Nodes: -5   → fast keine Ladung, packen sich eng um ihr Tag
+    //
+    //  forceLink note→tag: distance 45, strength 0.45
+    //    Zieht Notes zum Tag, federt aber bei zu nahem Abstand auch zurück.
+    //    Höhere strength = kompakterer Cluster.
+    //
+    //  forceCenter: hält das gesamte Layout auf der Fläche
+    //
+    //  forceCollide nur für Tags (kein Überlappen der Tag-Labels),
+    //    Notes colliden nicht → dichtestes Packing
+    sim = d3.forceSimulation(simNodes)
+      .force('link',
+        d3.forceLink(simEdges).id(nodeId)
+          .distance(d => d.type === 'tag' ? 45 : 18)
+          .strength(d => d.type === 'tag' ? 0.45 : 1.0))
+      .force('charge',
+        d3.forceManyBody()
+          .strength(d => d.isTag ? -400 : -5)
+          .distanceMax(200)
+          .distanceMin(10))
+      .force('center',
+        d3.forceCenter(W / 2, H / 2).strength(0.08))
+      .force('collide',
+        d3.forceCollide(d => d.isTag ? 28 : 0));
+  } else {
+    // Hierarchical directory clustering: depth-1 dirs in outer ring,
+    // depth-2 subdirs in smaller rings around their parent.
+    const dirPos = buildDirPositions(nodes, W, H);
+    sim = d3.forceSimulation(simNodes)
+      .force('link',    d3.forceLink(simEdges).id(nodeId).distance(20).strength(0.9))
+      .force('charge',  d3.forceManyBody().strength(-30).distanceMax(150))
+      .force('x',       d3.forceX(d => nodeClusterPos(d.path, dirPos, W, H).x)
+                          .strength(d => d.path && d.path.split('/').length >= 2 ? 0.12 : 0.06))
+      .force('y',       d3.forceY(d => nodeClusterPos(d.path, dirPos, W, H).y)
+                          .strength(d => d.path && d.path.split('/').length >= 2 ? 0.12 : 0.06))
+      .force('collide', d3.forceCollide(3));
+  }
+
+  // ── Render ────────────────────────────────────────────────────────────────
+  const g = svg.append('g');
+
+  // Note-to-note edges.
+  const noteLink = g.append('g').attr('class', 'note-edges')
+    .selectAll('line').data(noteEdges).join('line')
+    .attr('stroke', d => COLORS[d.type] || '#565f89')
+    .attr('stroke-width', 1)
+    .attr('stroke-opacity', 0.45);
+
+  // Note-to-tag edges (dashed, very faint — they are scaffolding, not content).
+  const tagLink = g.append('g').attr('class', 'tag-edges')
+    .selectAll('line').data(tagEdges).join('line')
+    .attr('stroke', '#a9b1d6')
+    .attr('stroke-width', 0.8)
+    .attr('stroke-opacity', 0.18)
+    .attr('stroke-dasharray', '3 3');
+
+  // Note nodes.
+  const noteNode = g.append('g').attr('class', 'note-nodes')
+    .selectAll('circle').data(nodes).join('circle')
+    .attr('r', d => {
+      const deg = d.outgoing.length + d.incoming.length;
+      return deg === 0 ? 2.5 : Math.max(3, Math.min(10, Math.sqrt(deg) * 1.8));
+    })
+    .attr('fill',         d => dirColor(d.path))
+    .attr('stroke',       '#1a1b26')
+    .attr('stroke-width', 0.8)
+    .attr('opacity',      d => (d.outgoing.length + d.incoming.length) === 0 ? 0.35 : 1)
+    .call(makeDrag(sim))
+    .on('click', (e, d) => { e.stopPropagation(); showDetail(d); });
+
+  // Tag nodes — rendered on top of notes so they're easy to click.
+  const tagNode = g.append('g').attr('class', 'tag-nodes')
+    .selectAll('circle').data(tagNodes).join('circle')
+    .attr('r',            d => Math.max(7, Math.min(18, Math.sqrt(d.count) * 2.6)))
+    .attr('fill',         '#1e2030')
+    .attr('stroke',       '#e0af68')
+    .attr('stroke-width', 2)
+    .call(makeDrag(sim))
+    .on('click', (e, d) => { e.stopPropagation(); showTagDetail(d); });
+
+  // Note labels (only for high-degree landmarks).
+  const labelThreshold = nodes.length > 300 ? 8 : 4;
+  const noteLabel = g.append('g').attr('class', 'note-labels')
+    .selectAll('text').data(nodes.filter(n => n.outgoing.length + n.incoming.length >= labelThreshold)).join('text')
+    .text(d => d.path.split('/').pop().replace(/\.md$/, ''))
+    .attr('font-size', 9)
+    .attr('fill', 'var(--fg)')
+    .attr('pointer-events', 'none')
+    .attr('dx', 7).attr('dy', 3);
+
+  // Tag labels — always shown, positioned to the right of the circle.
+  const tagLabel = g.append('g').attr('class', 'tag-labels')
+    .selectAll('text').data(tagNodes).join('text')
+    .text(d => '#' + d.tag)
+    .attr('font-size', 10)
+    .attr('font-weight', 600)
+    .attr('fill', '#e0af68')
+    .attr('pointer-events', 'none')
+    .attr('dy', 4);
+
+  sim.on('tick', () => {
+    noteLink.attr('x1', d => d.source.x).attr('y1', d => d.source.y)
+            .attr('x2', d => d.target.x).attr('y2', d => d.target.y);
+    tagLink .attr('x1', d => d.source.x).attr('y1', d => d.source.y)
+            .attr('x2', d => d.target.x).attr('y2', d => d.target.y);
+    noteNode.attr('cx', d => d.x).attr('cy', d => d.y);
+    tagNode .attr('cx', d => d.x).attr('cy', d => d.y);
+    noteLabel.attr('x', d => d.x).attr('y', d => d.y);
+    tagLabel .attr('x', d => d.x).attr('y', d => d.y);
+  });
+
+  const zoom = d3.zoom().scaleExtent([0.05, 10]).on('zoom', e => g.attr('transform', e.transform));
+  svg.call(zoom);
+  svg.on('click', () => closeDetail());
+}
+
+function showDetail(node) {
+  currentDetail = node;
+  const panel = el('detail');
+  panel.classList.remove('hidden');
+  el('detail-title').textContent = node.path;
+  el('detail-type').innerHTML = '<span class="dot" style="background:'+fileColor(node.file_type)+'"></span> '+esc(node.file_type);
+  el('detail-degree').textContent = 'In: '+node.incoming.length+' | Out: '+node.outgoing.length+' | Total: '+(node.incoming.length+node.outgoing.length);
+
+  let h = '';
+
+  // Tags
+  if (node.tags && node.tags.length) {
+    h += '<h4>Tags</h4><p style="line-height:1.8">';
+    node.tags.forEach(t => {
+      h += '<span class="tag-pill">'+esc('#'+t)+'</span> ';
+    });
+    h += '</p>';
+  }
+
+  h += '<h4>Outgoing</h4>';
+  if (node.outgoing.length) {
+    h += '<ul>';
+    node.outgoing.slice(0, 20).forEach(e => {
+      h += '<li><span class="dot" style="background:'+(COLORS[e.type]||'#888')+'"></span> '+esc(e.target)+' <span class="dim">('+e.type+' L'+e.line_number+')</span></li>';
+    });
+    if (node.outgoing.length > 20) h += '<li class="dim">...and '+(node.outgoing.length-20)+' more</li>';
+    h += '</ul>';
+  } else { h += '<p class="dim">None</p>'; }
+
+  h += '<h4>Incoming</h4>';
+  if (node.incoming.length) {
+    h += '<ul>';
+    node.incoming.slice(0, 20).forEach(e => {
+      h += '<li><span class="dot" style="background:'+(COLORS[e.type]||'#888')+'"></span> '+esc(e.source)+' <span class="dim">('+e.type+')</span></li>';
+    });
+    if (node.incoming.length > 20) h += '<li class="dim">...and '+(node.incoming.length-20)+' more</li>';
+    h += '</ul>';
+  } else { h += '<p class="dim">None</p>'; }
+
+  el('detail-links').innerHTML = h;
+}
+
+function showTagDetail(tagNode) {
+  const panel = el('detail');
+  panel.classList.remove('hidden');
+  el('detail-title').textContent = '#' + tagNode.tag;
+  el('detail-type').innerHTML = '<span style="color:#e0af68;font-weight:600">tag node</span>';
+  el('detail-degree').textContent = tagNode.count + ' tagged notes';
+  el('detail-links').innerHTML = '<p class="dim" style="font-size:0.8rem;margin-top:6px">Notes with this tag are pulled toward this node in the graph.</p>';
+}
+
+function closeDetail() { el('detail').classList.add('hidden'); currentDetail = null; }
+
+init();
+</script>
+</body>
+</html>
