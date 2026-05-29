@@ -8,6 +8,10 @@ cross-file references from Markdown, C/C++, Rust, and Bazel files, resolves
 them to concrete paths, and serves a force-directed graph with a REST API and
 embedded web frontend.
 
+![Tag node clustering](docs/Synapse_tags.png)
+
+![Directory clustering](docs/Synapse_folder.png)
+
 ## Quickstart
 
 ```bash
